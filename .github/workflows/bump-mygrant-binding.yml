@@ -1,0 +1,51 @@
+# Fork-only plumbing (not part of the upstream pull request). Keeps the vendored
+# Mygrant binding on branch mygrant-crossplay current: weekly, or when
+# Pr1nted/mygrant sends `mygrant-release` after tagging, it copies
+# bindings/python/mygrant.py from the newest tag over
+# data/multiplayer/crossplay/mygrant_binding.py and opens a pull request into
+# mygrant-crossplay. The binding is byte-identical to upstream's, so a copy is
+# all an update is.
+name: Bump Mygrant binding
+on:
+  schedule:
+    - cron: "47 6 * * 1"
+  workflow_dispatch:
+  repository_dispatch:
+    types: [mygrant-release]
+permissions:
+  contents: write
+  pull-requests: write
+env:
+  BRANCH: mygrant-crossplay
+  TARGET: data/multiplayer/crossplay/mygrant_binding.py
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+      - id: latest
+        run: |
+          tags=""
+          for ref in $(git ls-remote --tags --refs https://github.com/Pr1nted/mygrant.git 'v[0-9]*' | cut -f2); do
+            name="${ref#refs/tags/}"
+            case "$name" in *-*) ;; *) tags="$tags$name"$'\n' ;; esac
+          done
+          tag=$(printf '%s' "$tags" | sort -V | tail -n 1)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - id: copy
+        run: |
+          curl -fsS "https://raw.githubusercontent.com/Pr1nted/mygrant/${{ steps.latest.outputs.tag }}/bindings/python/mygrant.py" -o /tmp/binding.py
+          if cmp -s /tmp/binding.py "$TARGET"; then echo "changed=" >> "$GITHUB_OUTPUT"; else cp /tmp/binding.py "$TARGET"; echo "changed=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.copy.outputs.changed != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "bump-binding-$TAG"
+          git commit -am "Mygrant binding $TAG"
+          git push -u origin "bump-binding-$TAG"
+          gh pr create --base "$BRANCH" --head "bump-binding-$TAG" --title "Mygrant binding $TAG" --body "Copies bindings/python/mygrant.py from $TAG."
