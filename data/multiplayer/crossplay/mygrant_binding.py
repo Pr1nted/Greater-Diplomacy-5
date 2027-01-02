@@ -27,7 +27,10 @@ def _candidates():
     env = os.environ.get("MYGRANT_LIB")
     if env:
         yield env
-    for d in (here, os.path.join(here, "lib"), os.path.join(here, "..", "..", "build"), os.path.join(here, "..", "..", "lib")):
+    build = os.path.join(here, "..", "..", "build")
+    # build/Release and build/Debug are where a Visual Studio or Xcode build puts it.
+    for d in (here, os.path.join(here, "lib"), build, os.path.join(build, "Release"), os.path.join(build, "Debug"),
+              os.path.join(here, "..", "..", "lib")):
         for n in names:
             yield os.path.join(d, n)
 
@@ -79,11 +82,12 @@ def _take_error(err):
 
 
 def prepare(od_dir, gd5_dir, data_dir, units=False, python=None, tools_dir=None):
-    """Converts the maps and writes the tables a session needs. Blocks."""
-    cfg = {"od_dir": od_dir, "gd5_dir": gd5_dir, "data_dir": data_dir, "units": bool(units),
-           "python": python or sys.executable}
-    if tools_dir:
-        cfg["tools_dir"] = tools_dir
+    """Converts the maps and writes the tables a session needs. Blocks.
+
+    `python` and `tools_dir` are accepted for old callers and ignored: since 0.3.0
+    the library does this itself and needs no Python or scripts.
+    """
+    cfg = {"od_dir": od_dir, "gd5_dir": gd5_dir, "data_dir": data_dir, "units": bool(units)}
     err = ctypes.c_void_p()
     if load().mygrant_prepare(json.dumps(cfg).encode(), ctypes.byref(err)) != 0:
         raise MygrantError(_take_error(err))
